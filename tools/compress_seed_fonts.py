@@ -19,6 +19,13 @@ untouched, and an output newer than its input is left alone, so the CMake
 configure step that calls this can run on every configure without paying for it
 twice.
 
+The output MIRRORS the input: a file under --output with no counterpart in
+--input (a family that left the tree, a tier above --max-tier, a leftover
+.tmp) is removed, and so is a directory that empties. Without that a family
+dropped from the seed tree stayed in the build directory's compressed copy, and
+the bundler, which globs that copy, went on shipping it -- or the configure
+gate refused the build over a family nobody had asked for (2026-11-29).
+
     python3 tools/compress_seed_fonts.py --input build/seedfonts \\
                                          --output build/seedfonts-cpz
 """
@@ -85,6 +92,32 @@ def compress_one(src: Path, dst: Path, block: int, level: int) -> tuple[int, int
     return len(data), packed
 
 
+def prune(input_dir: Path, output_dir: Path, expected: set[Path]) -> int:
+    """Remove what is under `output_dir` and not in `expected`. Returns the count.
+
+    The bundler globs the output tree, so anything left there ships. Skipped
+    outright when the two trees overlap: in place (output IS the input) every
+    file is expected and there is nothing to do, and an input INSIDE the output
+    would have its own source files judged as strays.
+    """
+    out = output_dir.resolve()
+    inp = input_dir.resolve()
+    if out == inp or out in inp.parents or inp in out.parents:
+        return 0
+    removed = 0
+    for path in sorted(output_dir.rglob("*"), reverse=True):  # children first
+        if path.is_dir() and not path.is_symlink():
+            try:
+                path.rmdir()  # only succeeds once empty
+            except OSError:
+                pass
+            continue
+        if path.relative_to(output_dir) not in expected:
+            path.unlink()
+            removed += 1
+    return removed
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -121,10 +154,12 @@ def main() -> int:
 
     raw_total = packed_total = 0
     written = skipped = 0
+    expected: set[Path] = set()  # every relative path this run means to exist
     for src in sorted(args.input.rglob("*.cpfont")):
         rel = src.relative_to(args.input)
         if above_max_tier(rel):
             continue
+        expected.add(rel)
         dst = args.output / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
         if dst.exists() and dst.stat().st_mtime >= src.stat().st_mtime:
@@ -148,12 +183,15 @@ def main() -> int:
     for src in sorted(args.input.rglob("*")):
         if src.is_dir() or src.suffix == ".cpfont":
             continue
+        expected.add(src.relative_to(args.input))
         dst = args.output / src.relative_to(args.input)
         dst.parent.mkdir(parents=True, exist_ok=True)
         if not dst.exists() or dst.stat().st_mtime < src.stat().st_mtime:
             shutil.copy2(src, dst)
 
-    print(f"cpz: {written} written, {skipped} up to date; "
+    pruned = prune(args.input, args.output, expected)
+
+    print(f"cpz: {written} written, {skipped} up to date, {pruned} pruned; "
           f"{raw_total:,} -> {packed_total:,} bytes "
           f"({packed_total / raw_total:.3f}), block {args.block}")
     return 0

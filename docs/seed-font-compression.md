@@ -213,3 +213,26 @@ also what the desktop canary exercises by default — nothing compresses
   8,005 ms raw against 8,267 ms compressed, with identical user CPU (2.27 s
   both) — inside the run-to-run spread. Page render itself is 1–2 ms in both
   arms.
+
+## 2026-11-29: the compressed copy mirrors the seed tree
+
+The bundler globs `<build>/seedfonts-cpz`, not the seed tree, and
+`tools/compress_seed_fonts.py` only ever ADDED to that directory. A family
+removed from the seed tree therefore stayed in the compressed copy from the
+previous build. Found when a TestFlight build made with one family fewer was
+refused at Configure by the unclaimed-family gate (`ios/CMakeLists.txt`,
+"bundled ... but in NEITHER installed_families ..."), while the merged seed
+tree it had just been pointed at listed the right families. Without that gate
+the family would have shipped again with nothing said.
+
+The script now removes from `--output` whatever has no counterpart in
+`--input`: a family that left, a tier above `--max-tier`, a leftover `.tmp`,
+and any directory that empties. The summary line gained a `pruned` count. It
+never prunes when the two trees overlap (in place, or the input inside the
+output). `tests/compress_seed_fonts_test.py` (in `tests/run_all.sh`) covers
+each case; seven of its checks fail against the script as it was.
+
+Not changed: `ios/testflight.sh` already syncs each private family with
+`rsync --delete`, and the merged tree it builds was correct on the failing
+run. Whether a family that leaves the bundle also leaves a card that an
+earlier build seeded was not checked.

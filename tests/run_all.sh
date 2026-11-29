@@ -1003,6 +1003,19 @@ run_direct gen_cmake_sources \
 run_direct validate_seed_fonts \
   python3 tests/validate_seed_fonts_test.py
 
+# THE COMPRESSED SEED TREE MIRRORS ITS INPUT. The iOS bundler globs the
+# compressed copy in the BUILD directory, and tools/compress_seed_fonts.py only
+# ever added to it, so a family removed from the seed tree stayed in that copy
+# from the previous build: the next deploy either bundled it anyway or was
+# refused by the configure gate's unclaimed-family check while the source tree
+# looked right (2026-11-29, a TestFlight build stopped on exactly that). This
+# synthesises a tree in a temp directory, removes a family, lowers the tier and
+# plants a leftover .tmp, and asserts each is gone from the output, that an
+# unchanged run still rewrites nothing, and that overlapping trees are never
+# pruned. Every removal case fails against the script as it was.
+run_direct compress_seed_fonts \
+  python3 tests/compress_seed_fonts_test.py
+
 # The two keyboard chips must take their colours from one definition. Source
 # level on purpose -- the real check needs UIKit and a booted simulator, and a
 # hardcoded colour is invisible to every other test here.
