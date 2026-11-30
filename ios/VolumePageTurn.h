@@ -156,6 +156,54 @@ constexpr gesturebind::Gesture gestureFor(Verdict v) {
   return gesturebind::Gesture::Count;
 }
 
+// THE SETTLE WINDOW AFTER ARMING. Owner, 2026-11-29: *"returning to the app
+// triggers stray up or down button"*. The adapter disarms whenever the app
+// resigns active and re-arms on the way back, and arming is the moment the
+// level is least trustworthy: the Ambient session has only just been
+// activated, outputVolume read straight after setActive can still be the
+// value from before the activation (the ringer's, or the last session's), and
+// the true level then arrives by KVO a moment later. Judged against the stale
+// baseline, that arrival is a "press" nobody made, and the default rows press
+// the rocker. So for kSettleMs after arming every level is absorbed, not
+// judged, and the baseline is taken again when the window closes. The cost is
+// that a real press inside the first 0.6 s after returning is dropped, which
+// is the same press the stray one would have been indistinguishable from.
+constexpr uint64_t kSettleMs = 600;
+
+constexpr bool settling(uint64_t nowMs, uint64_t armedAtMs) {
+  return nowMs - armedAtMs < kSettleMs;
+}
+
+// THE SCREENSHOT COMBO. Owner, 2026-11-29: *"screenshot with button is
+// triggering volume up"*. An iPhone screenshot is the side button plus
+// VOLUME UP, iOS tells an app nothing about the side button, and the volume
+// rise reaches KVO first; UIApplicationUserDidTakeScreenshotNotification
+// arrives after the capture. So a Volume Up is HELD for kScreenshotHoldMs
+// before it fires, and dropped if a screenshot is reported inside that window
+// (or up to kScreenshotLeadMs BEFORE the press, should the notice ever win
+// the race). Owner's pick of the two options offered, the same day: delay Up,
+// keep Down instant, rather than fire at once and undo. Volume Down is never
+// held, because no screenshot uses it. The adapter logs the gap between each
+// held press and any screenshot, so the window can be tuned from a device log.
+constexpr uint64_t kScreenshotHoldMs = 300;
+constexpr uint64_t kScreenshotLeadMs = 300;
+
+enum class HeldUp {
+  Wait,  // still inside the window, nothing reported
+  Fire,  // the window closed with no screenshot: it was a real press
+  Drop,  // a screenshot was reported: it was half of the combo
+};
+
+// `shotSeen`/`shotAtMs` is the most recent screenshot notice, if any.
+constexpr HeldUp judgeHeldUp(uint64_t nowMs, uint64_t pressedAtMs, bool shotSeen,
+                             uint64_t shotAtMs) {
+  if (shotSeen && shotAtMs + kScreenshotLeadMs >= pressedAtMs) return HeldUp::Drop;
+  if (nowMs - pressedAtMs >= kScreenshotHoldMs) return HeldUp::Fire;
+  return HeldUp::Wait;
+}
+
+constexpr bool heldForScreenshot(Verdict v) { return v == Verdict::Next; }
+
 // WHETHER TO HOLD THE AUDIO SESSION AT ALL. Taking the rocker over means
 // holding an AVAudioSession and putting the level back after every press, and
 // doing that while both rows are bound to Nothing would change what the

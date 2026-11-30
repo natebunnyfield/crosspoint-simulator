@@ -385,16 +385,43 @@ elif [[ -f "$REPO/ios/private-fonts.local" ]]; then
     _private_dirs+=("${_line/#\~/$HOME}")
   done < "$REPO/ios/private-fonts.local"
 fi
-if [[ ${#_private_dirs[@]} -gt 0 && -n "${CROSSPOINT_SEED_FONTS_DIR:-}" ]]; then
+# ONLY THE SHIPPED FAMILIES are taken from the seed tree. Owner 2026-11-29:
+# "reduce crossfield fonts to coelacanth albo paix heros text cut edgar",
+# everywhere. The seed tree is the shared simulator card (fs_/fonts in the
+# primary firmware checkout), which still carries every family it was ever
+# given; copying it whole would bundle nine families the reader no longer
+# offers, and ios/CMakeLists.txt's unclaimed-bundle gate rightly refuses
+# that. So the merge copies the families sd-fonts.yaml's installed_families
+# names, plus the private trees, and nothing else. Same line grammar as the
+# CMake gate's parser.
+if [[ -n "${CROSSPOINT_SEED_FONTS_DIR:-}" ]]; then
+  _sd_yaml="$FIRMWARE_DIR/lib/EpdFont/scripts/sd-fonts.yaml"
+  _installed=$(awk '/^installed_families:/{f=1;next} f&&/^[A-Za-z]/{f=0} f&&/^  *- +[A-Za-z0-9_]+/{sub(/^  *- +/,"");sub(/[^A-Za-z0-9_].*/,"");print}' "$_sd_yaml")
+  [[ -n "$_installed" ]] || { echo "ERROR: parsed no installed_families out of $_sd_yaml"; exit 1; }
   _merged="$REPO/build/seedfonts-merged"
   mkdir -p "$_merged"
-  # -a keeps mtimes, so the compressor's per-file skip still works.
-  rsync -a --delete "$CROSSPOINT_SEED_FONTS_DIR/" "$_merged/"
+  for _fam in "$_merged"/*/; do
+    [[ -d "$_fam" ]] || continue
+    _name="$(basename "$_fam")"
+    echo "$_installed" | grep -qx "$_name" && continue
+    rm -rf "${_merged:?}/$_name"
+  done
+  for _name in $_installed; do
+    [[ -d "$CROSSPOINT_SEED_FONTS_DIR/$_name" ]] || continue  # the CMake gate names a missing one
+    # -a keeps mtimes, so the compressor's per-file skip still works.
+    rsync -a --delete "$CROSSPOINT_SEED_FONTS_DIR/$_name/" "$_merged/$_name/"
+  done
+  _skipped=$(cd "$CROSSPOINT_SEED_FONTS_DIR" && for d in */; do n="${d%/}"; echo "$_installed" | grep -qx "$n" || printf '%s ' "$n"; done)
+  [[ -n "$_skipped" ]] && echo "seed fonts: not bundling $_skipped(not in installed_families)"
+  _seed_source="$CROSSPOINT_SEED_FONTS_DIR"
+  CROSSPOINT_SEED_FONTS_DIR="$_merged"
+fi
+if [[ ${#_private_dirs[@]} -gt 0 && -n "${CROSSPOINT_SEED_FONTS_DIR:-}" ]]; then
   for _pd in "${_private_dirs[@]}"; do
     [[ -d "$_pd" ]] || { echo "ERROR: private font tree $_pd is not a directory"; exit 1; }
     for _fam in "$_pd"/*/; do
       _name="$(basename "$_fam")"
-      if [[ -e "$CROSSPOINT_SEED_FONTS_DIR/$_name" ]]; then
+      if [[ -e "$_seed_source/$_name" ]] && echo "$_installed" | grep -qx "$_name"; then
         echo "ERROR: family $_name is in both the seed tree and a private tree"
         exit 1
       fi
@@ -402,7 +429,6 @@ if [[ ${#_private_dirs[@]} -gt 0 && -n "${CROSSPOINT_SEED_FONTS_DIR:-}" ]]; then
       PRIVATE_FAMILIES="${PRIVATE_FAMILIES:+$PRIVATE_FAMILIES;}$_name"
     done
   done
-  CROSSPOINT_SEED_FONTS_DIR="$_merged"
   echo "seed fonts: merged $(echo "$PRIVATE_FAMILIES" | tr ';' '\n' | grep -c .) private famil(y/ies) into $_merged"
 fi
 

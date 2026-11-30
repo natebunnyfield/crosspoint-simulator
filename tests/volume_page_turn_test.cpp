@@ -209,8 +209,70 @@ void testShippedSources(const std::string &iosDir) {
 
 }  // namespace
 
+// The settle window after arming (owner, 2026-11-29: "returning to the app
+// triggers stray up or down button"). The level KVO delivers just after the
+// session activates is absorbed, not judged, and the adapter re-baselines once
+// the window closes.
+void testSettle(const std::string &dir) {
+  using volumepage::kSettleMs;
+  using volumepage::settling;
+  check(settling(1000, 1000), "settling at the moment of arming");
+  check(settling(1000 + kSettleMs - 1, 1000), "settling until the window closes");
+  check(!settling(1000 + kSettleMs, 1000), "judging again once it has closed");
+  check(kSettleMs >= 300 && kSettleMs <= 1000,
+        "the window is long enough to catch the activation, short enough not to eat real use");
+  std::ifstream f(dir + "/CrossPointVolumeButtons.mm");
+  std::stringstream ss;
+  ss << f.rdbuf();
+  const std::string a = ss.str();
+  const size_t drainAt = a.find("void drain() {");
+  const size_t settleAt = a.find("if (g_settling) {", drainAt);
+  const size_t judgeAt = a.find("volumepage::judge(", drainAt);
+  check(drainAt != std::string::npos && settleAt != std::string::npos &&
+            judgeAt != std::string::npos && settleAt < judgeAt,
+        "drain() absorbs levels while settling, before anything is judged");
+  check(a.find("baseline(\"settled\")") != std::string::npos,
+        "the baseline is taken again when the window closes");
+  const size_t armAt = a.find("void arm() {");
+  const size_t armEnd = a.find("\n}\n", armAt);
+  check(a.find("g_settling = true;", armAt) < armEnd, "arming opens the window");
+}
+
+// The screenshot combo (owner, 2026-11-29: "screenshot with button is
+// triggering volume up"; his pick: delay Up, keep Down instant).
+void testScreenshotHold(const std::string &dir) {
+  using volumepage::HeldUp;
+  using volumepage::judgeHeldUp;
+  using volumepage::kScreenshotHoldMs;
+  using volumepage::kScreenshotLeadMs;
+  using volumepage::Verdict;
+  check(volumepage::heldForScreenshot(Verdict::Next), "Volume Up is held");
+  check(!volumepage::heldForScreenshot(Verdict::Prev), "Volume Down is never held");
+  const uint64_t t = 10000;
+  check(judgeHeldUp(t, t, false, 0) == HeldUp::Wait, "held at the press");
+  check(judgeHeldUp(t + kScreenshotHoldMs - 1, t, false, 0) == HeldUp::Wait, "held to the window's end");
+  check(judgeHeldUp(t + kScreenshotHoldMs, t, false, 0) == HeldUp::Fire, "fires when the window closes");
+  check(judgeHeldUp(t + 100, t, true, t + 80) == HeldUp::Drop, "a screenshot inside the window drops it");
+  check(judgeHeldUp(t + 10, t, true, t - kScreenshotLeadMs) == HeldUp::Drop,
+        "a screenshot reported just before the press drops it too");
+  check(judgeHeldUp(t + kScreenshotHoldMs, t, true, t - kScreenshotLeadMs - 1) == HeldUp::Fire,
+        "an older screenshot does not eat a later press");
+  check(kScreenshotHoldMs <= 400, "the delay stays short enough to read as a press");
+  std::ifstream f(dir + "/CrossPointVolumeButtons.mm");
+  std::stringstream ss;
+  ss << f.rdbuf();
+  const std::string a = ss.str();
+  check(a.find("UIApplicationUserDidTakeScreenshotNotification") != std::string::npos,
+        "the adapter listens for screenshots");
+  check(a.find("volumepage::heldForScreenshot(v)") != std::string::npos,
+        "the adapter holds the verdict the header says to hold");
+  check(a.find("stepHeldUp();") != std::string::npos, "the held press is judged every frame");
+}
+
 int main(int argc, char **argv) {
   testDirection();
+  testScreenshotHold(argc > 1 ? argv[1] : "ios");
+  testSettle(argc > 1 ? argv[1] : "ios");
   testRestingLevel();
   testShippedSources(argc > 1 ? argv[1] : "ios");
   if (testcheck::g_failures) {

@@ -7,6 +7,7 @@
 #include <SDL3/SDL.h>
 
 #include <cstddef>
+#include <cstdio>
 #include <cstdint>
 #include <mutex>
 #include <vector>
@@ -70,6 +71,21 @@ float g_resting = volumepage::kMidLevel;   // where the level is put back to
 float g_previous = volumepage::kMidLevel;  // the last level the observer saw
 bool g_restorePending = false;
 int g_restoreTicks = 0;
+// Set at arm, cleared when volumepage::kSettleMs has passed (VolumePageTurn.h
+// says why): until then levels are logged and absorbed, never judged.
+bool g_settling = false;
+uint64_t g_armedAtMs = 0;
+// A Volume Up waiting out the screenshot window (VolumePageTurn.h says why),
+// and the last screenshot notice. Both main-thread only: the notice is
+// delivered on the main queue and drain() runs from perFrame.
+bool g_upHeld = false;
+uint64_t g_upHeldAtMs = 0;
+float g_upHeldFrom = 0.0f, g_upHeldTo = 0.0f;
+bool g_shotSeen = false;
+uint64_t g_shotAtMs = 0;
+uint64_t g_lastUpAtMs = 0;  // for the log: the gap from the last Up to a shot
+bool g_lastUpSeen = false;
+id g_shotObserver = nil;
 // ~0.5 s at the main loop's ~1 kHz (SDL_Delay(1)): how long a restore's echo
 // is waited for before the expectation is dropped. Without this a restore
 // that produced no event (the level was already there; no slider found)
@@ -244,6 +260,8 @@ void arm() {
                                        context:kVolumeContext];
   g_armed = true;
   baseline("armed");
+  g_settling = true;
+  g_armedAtMs = SDL_GetTicks();
 }
 
 void disarm(const char *why) {
@@ -253,6 +271,11 @@ void disarm(const char *why) {
                                           context:kVolumeContext];
   g_armed = false;
   g_restorePending = false;
+  g_settling = false;
+  if (g_upHeld) {
+    g_upHeld = false;
+    SDL_Log("[VOLUME] held Volume Up dropped: disarmed before its window closed");
+  }
   {
     std::lock_guard<std::mutex> lock(g_levelMutex);
     g_levels.clear();
@@ -262,11 +285,53 @@ void disarm(const char *why) {
   SDL_Log("[VOLUME] disarmed (%s)", why);
 }
 
+void fireRow(volumepage::Verdict v, float from, float to, const char *note) {
+  const gesturebind::Gesture row = volumepage::gestureFor(v);
+  CrossPointZenRecognizers_fireGesture(static_cast<int>(row));
+  SDL_Log("[VOLUME] %.4f -> %.4f: %s%s", from, to, gesturebind::gestureName(row), note);
+}
+
+void fireHeldUp(const char *why) {
+  g_upHeld = false;
+  char note[64];
+  snprintf(note, sizeof note, " (held %llu ms, %s)",
+           static_cast<unsigned long long>(SDL_GetTicks() - g_upHeldAtMs), why);
+  fireRow(volumepage::Verdict::Next, g_upHeldFrom, g_upHeldTo, note);
+}
+
+// The held Up, judged every frame whether or not a level arrived.
+void stepHeldUp() {
+  if (!g_upHeld) return;
+  switch (volumepage::judgeHeldUp(SDL_GetTicks(), g_upHeldAtMs, g_shotSeen, g_shotAtMs)) {
+    case volumepage::HeldUp::Wait:
+      break;
+    case volumepage::HeldUp::Fire:
+      fireHeldUp("no screenshot");
+      break;
+    case volumepage::HeldUp::Drop:
+      g_upHeld = false;
+      SDL_Log("[VOLUME] %.4f -> %.4f: dropped, a screenshot came %lld ms after it",
+              g_upHeldFrom, g_upHeldTo,
+              static_cast<long long>(g_shotAtMs) - static_cast<long long>(g_upHeldAtMs));
+      break;
+  }
+}
+
 void drain() {
   std::vector<float> levels;
   {
     std::lock_guard<std::mutex> lock(g_levelMutex);
     levels.swap(g_levels);
+  }
+  if (g_settling) {
+    // Logged, so a stray press after a return can be told apart in the log
+    // from one this window caught.
+    for (const float level : levels)
+      SDL_Log("[VOLUME] settling: level %.4f absorbed, not a press", level);
+    if (volumepage::settling(SDL_GetTicks(), g_armedAtMs)) return;
+    g_settling = false;
+    baseline("settled");
+    return;
   }
   for (const float level : levels) {
     const volumepage::Verdict v =
@@ -296,10 +361,18 @@ void drain() {
         // (gesturebind::buttonFor, Device::Picco), in and out of zen
         // (firesOutsideZen, Device::Picco), so nothing changes until the
         // owner rebinds them.
-        const gesturebind::Gesture row = volumepage::gestureFor(v);
-        CrossPointZenRecognizers_fireGesture(static_cast<int>(row));
-        SDL_Log("[VOLUME] %.4f -> %.4f: %s", previous, level,
-                gesturebind::gestureName(row));
+        // A held Up goes first, so two presses keep their order.
+        if (g_upHeld) fireHeldUp("another press");
+        if (volumepage::heldForScreenshot(v)) {
+          g_upHeld = true;
+          g_upHeldAtMs = SDL_GetTicks();
+          g_upHeldFrom = previous;
+          g_upHeldTo = level;
+          g_lastUpSeen = true;
+          g_lastUpAtMs = g_upHeldAtMs;
+        } else {
+          fireRow(v, previous, level, "");
+        }
         restoreTo(g_resting);
         break;
       }
@@ -307,6 +380,7 @@ void drain() {
         break;
     }
   }
+  stepHeldUp();
   if (g_restorePending && ++g_restoreTicks > kRestoreEchoTimeoutTicks) {
     // The echo never came. Ask the session where the level actually is
     // rather than assuming the restore landed.
@@ -323,6 +397,11 @@ void CrossPointVolumeButtons_resetForReboot(void) {
   // a page turn out of them would land in the boot that is waking. Drop them
   // and re-read the level, which those presses moved.
   baseline("reboot");
+  g_upHeld = false;  // a press from before the sleep is not this boot's
+  // A foreground return reboots a sleeping firmware, so this is a return too:
+  // the level gets the same settle as an arm.
+  g_settling = true;
+  g_armedAtMs = SDL_GetTicks();
   SDL_Log("[VOLUME] reset for reboot");
 }
 
@@ -351,6 +430,20 @@ void CrossPointVolumeButtons_begin(void) {
   static bool s_installed = false;
   if (!s_installed) {
     s_installed = true;
+    g_shotObserver = [[NSNotificationCenter defaultCenter]
+        addObserverForName:UIApplicationUserDidTakeScreenshotNotification
+                    object:nil
+                     queue:[NSOperationQueue mainQueue]
+                usingBlock:^(NSNotification *) {
+                  g_shotSeen = true;
+                  g_shotAtMs = SDL_GetTicks();
+                  if (g_lastUpSeen)
+                    SDL_Log("[VOLUME] screenshot, %llu ms after the last Volume Up%s",
+                            static_cast<unsigned long long>(g_shotAtMs - g_lastUpAtMs),
+                            g_upHeld ? " (still held: will drop)" : " (already fired or none)");
+                  else
+                    SDL_Log("[VOLUME] screenshot, no Volume Up seen");
+                }];
     SDL_Log("[VOLUME] adapter installed (rows %s)",
             volumeRowsBound() ? "bound" : "unbound");
   }
