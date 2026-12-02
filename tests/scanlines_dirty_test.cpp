@@ -67,8 +67,20 @@ std::vector<uint32_t> whole(const Setup &s, const std::vector<uint8_t> &bucket) 
   return f;
 }
 
-// The kept field of `before`, refilled where `next` moved -- what the texture
-// holds after a partial build.
+// What SurfaceTube.cpp uploads: only the box refill() reports leaves the kept
+// field for the texture.
+void upload(const std::vector<uint32_t> &kept, const scandirty::Rect &r,
+            std::vector<uint32_t> &texture) {
+  for (int y = r.y; y < r.y + r.h; ++y)
+    for (int x = r.x; x < r.x + r.w; ++x) {
+      const size_t i = static_cast<size_t>(y) * W + x;
+      texture[i] = kept[i];
+    }
+}
+
+// The texture of `before` after a partial build for `next`: the kept field
+// refilled where it moved, then uploaded through the reported box. Returning
+// the kept field instead would hide a box that misses changed pixels (R-21).
 std::vector<uint32_t> partial(const Setup &s, const std::vector<uint8_t> &before,
                               const std::vector<uint8_t> &next,
                               const std::vector<uint8_t> &prevClaimed,
@@ -78,7 +90,9 @@ std::vector<uint32_t> partial(const Setup &s, const std::vector<uint8_t> &before
       scandirty::refill(s.params, s.rowT.data(), s.anchors, next.data(),
                         prevClaimed.data(), s.df, W, H, f.data());
   if (rect) *rect = r;
-  return f;
+  std::vector<uint32_t> texture = whole(s, before);
+  upload(f, r, texture);
+  return texture;
 }
 
 void run(int defocusPercent) {
@@ -141,9 +155,10 @@ void run(int defocusPercent) {
     CHECK(r.x == 0 && r.y == 0 && r.w == W && r.h == H);
   }
 
-  // Chained random edits, as consecutive frames are: the kept field must stay
-  // equal to a whole rebuild at every step.
+  // Chained random edits, as consecutive frames are: the kept field and the
+  // texture it is uploaded to must stay equal to a whole rebuild at every step.
   std::vector<uint32_t> kept = whole(s, base);
+  std::vector<uint32_t> texture = kept;
   std::uniform_int_distribution<int> cx(0, W - 1), cy(0, H - 1), sz(1, 14);
   for (int trial = 0; trial < 300; ++trial) {
     auto next = base;
@@ -154,9 +169,13 @@ void run(int defocusPercent) {
         for (int x = x0; x < x0 + ew && x < W; ++x)
           next[static_cast<size_t>(y) * W + x] = static_cast<uint8_t>(level(rng));
     }
-    scandirty::refill(s.params, s.rowT.data(), s.anchors, next.data(),
-                      base.data(), s.df, W, H, kept.data());
-    CHECK(kept == whole(s, next));
+    const scandirty::Rect r =
+        scandirty::refill(s.params, s.rowT.data(), s.anchors, next.data(),
+                          base.data(), s.df, W, H, kept.data());
+    upload(kept, r, texture);
+    const std::vector<uint32_t> want = whole(s, next);
+    CHECK(kept == want);
+    CHECK(texture == want);
     base = next;
   }
 }

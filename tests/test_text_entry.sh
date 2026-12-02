@@ -29,20 +29,21 @@ for env_name in simulator_x3 simulator; do
 done
 [ -n "$BIN" ] || { echo "SKIP: no simulator binary built under $FIRMWARE_DIR/.pio/build"; exit 2; }
 
-CARD="$FIRMWARE_DIR/fs_/.crosspoint"
+case "$BIN" in /*) ;; *) BIN="$PWD/$BIN" ;; esac
+
+# A scratch card, never the developer's: two rows beside Device Owner in the
+# list hold secret keys, and a walk that lands on one of them types this
+# script's text over the key.
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+CARD="$WORK/fs_/.crosspoint"
 SETTINGS="$CARD/settings.json"
 STATE="$CARD/state.json"
-[ -f "$SETTINGS" ] || { echo "SKIP: $SETTINGS not found -- run the simulator once first"; exit 2; }
-
-WORK="$(mktemp -d)"
-cp "$SETTINGS" "$WORK/settings.json.orig"
-[ -f "$STATE" ] && cp "$STATE" "$WORK/state.json.orig"
-restore() {
-  cp "$WORK/settings.json.orig" "$SETTINGS" 2>/dev/null
-  [ -f "$WORK/state.json.orig" ] && cp "$WORK/state.json.orig" "$STATE"
-  rm -rf "$WORK"
-}
-trap restore EXIT
+mkdir -p "$CARD" "$WORK/fs_/books"
+echo '{}' > "$SETTINGS"
+# Beside the card, so the desktop settings watcher neither reads the
+# developer's own file nor writes a template into this run.
+echo '{}' > "$WORK/settings.json"
 
 owner_name() {
   python3 -c "import json,sys; print(json.load(open('$SETTINGS')).get('ownerName',''))"
@@ -78,14 +79,14 @@ d = json.load(open(p)); d['readerActivityLoadCount'] = 1
 json.dump(d, open(p, 'w'))"
 }
 
-# Home: DOWN past every recent book to the last menu row (Settings; the list
-# does not wrap). Settings opens on row 0, and its list DOES wrap, so counting
-# UP from the top reaches the tail whatever the row count is. Device Owner is
-# the SECOND-to-last row: Colophon was added after it and sits last, being
-# informational (SettingsActivity.cpp, the deviceSettings tail). One UP used to
-# be right and started silently opening Colophon instead -- the run_case guard
-# below is what caught it, so keep asserting the activity rather than trusting
-# the count.
+# Home: past every recent book to the last menu row (Settings; the list does
+# not wrap). Settings opens on row 0 and its list DOES wrap, so counting
+# backwards from the top reaches the tail whatever the row count is. The tail is
+# Device Owner, GitHub Token, Claude API Key, Colophon (SettingsActivity.cpp):
+# Device Owner is FOUR back. Two back was right until the key rows went in
+# (firmware 669167dde), and then landed on GitHub Token, whose field is a
+# KeyboardEntry too -- so reaching one proves nothing, and expect_owner below,
+# which reads the stored name, is the check that the walk is still right.
 # RIGHT, NOT DOWN, and 900 ms apart. Both were wrong and the test had been
 # failing against firmware main for it (S-015): a menu list navigates on the
 # FRONT pair -- DOWN is a SIDE button that pages by a screenful, and a
@@ -112,10 +113,12 @@ T=$((T + 1200))
 # FontSelect, i.e. on row 0, which is what "the key does nothing" looks like
 # from outside.
 #
-# The Settings list DOES wrap, so counting backwards from row 0 is stable
-# whatever the row count: LEFT x1 is Colophon (last, informational), LEFT x2 is
-# Device Owner. Verified by sweeping the count against the activity log.
-NAV_TO_OWNER_FIELD="$NAV_TO_OWNER_FIELD;$T:LEFT;$((T + 900)):LEFT;$((T + 1800)):ENTER"
+# The Settings list DOES wrap, so LEFT x4 from row 0 is Device Owner.
+for _ in 1 2 3 4; do
+  NAV_TO_OWNER_FIELD="$NAV_TO_OWNER_FIELD;$T:LEFT"
+  T=$((T + 900))
+done
+NAV_TO_OWNER_FIELD="$NAV_TO_OWNER_FIELD;$T:ENTER"
 # When the field is open, in ms. Every case fragment below starts after this.
 FIELD_OPEN_MS=$((T + 3000))
 
@@ -127,7 +130,7 @@ run_case() {
   local want_activity="${3:-KeyboardEntry}"
   local log="$WORK/$label.log"
   force_home_boot
-  ( cd "$FIRMWARE_DIR" && \
+  ( cd "$WORK" && \
     CROSSPOINT_SIM_INPUT_SCRIPT="$NAV_TO_OWNER_FIELD;$typing;$((FIELD_OPEN_MS + 6000)):QUIT" \
     SDL_VIDEODRIVER=dummy "$BIN" >"$log" 2>&1 )
   if ! grep -q "Entering activity: $want_activity" "$log"; then

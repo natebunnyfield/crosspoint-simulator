@@ -90,10 +90,11 @@ int main() {
     check(bloomPercent(l, 400) == 400, "frozen bloom" + where);
   }
 
-  // 2. THE FLOOR, over the whole grid.
+  // 2. THE FLOOR, over the whole grid, one step at a time: the device's rows
+  //    step by 5, so a step of 2 skipped every odd multiple of 5 (R-22).
   double worstLight = 99.0, worstDark = 99.0;
-  for (int b = 0; b <= kMax; b += 2) {
-    for (int w = 0; w <= kMax; w += 2) {
+  for (int b = 0; b <= kMax; b++) {
+    for (int w = 0; w <= kMax; w++) {
       const Light l{b, w, true};
       const panelpalette::Palette lp = lightPair(l);
       unsigned char leaf[3];
@@ -114,8 +115,8 @@ int main() {
     }
   }
 
-  // 3. THE DIRECTIONS.
-  for (int w = 0; w <= kMax; w += 25) {
+  // 3. THE DIRECTIONS, over the device's whole 5-step grid.
+  for (int w = 0; w <= kMax; w += 5) {
     double lastInk = 2.0, lastTrace = -1.0;
     for (int b = 0; b <= kMax; b += 5) {
       const Light l{b, w, true};
@@ -129,7 +130,7 @@ int main() {
       lastTrace = trace;
     }
   }
-  for (int b = 0; b <= kMax; b += 25) {
+  for (int b = 0; b <= kMax; b += 5) {
     double lastPaper = -1.0, lastTube = -1.0;
     for (int w = 0; w <= kMax; w += 5) {
       const Light l{b, w, true};
@@ -192,8 +193,8 @@ int main() {
     check(warm.mix.trailMs ==
               panelpalette::trailMsForPreset(panelpalette::kPresetP38Crt),
           "the warm tilt brings P38's afterglow" + name);
-    for (int b = 0; b <= kMax; b += 2) {
-      for (int w = 0; w <= kMax; w += 2) {
+    for (int b = 0; b <= kMax; b++) {
+      for (int w = 0; w <= kMax; w++) {
         const Light l{b, w, true, t};
         const panelpalette::Palette dp = darkPair(l);
         const double cd = lightink::contrastRatio(dp.ink, dp.paper);

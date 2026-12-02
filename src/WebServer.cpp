@@ -235,6 +235,11 @@ void setSocketTimeouts(int client, int seconds) {
 struct MultipartPart {
   std::string name;
   std::string filename;
+  // The part named a filename, even an empty one: a browser form submitted with
+  // no file chosen sends filename="", and the device still takes it as a file
+  // part (Parsing.cpp, argIsFile). Read as a text field here, it never reached
+  // the firmware's "no file was chosen" refusal (F-09).
+  bool isFile = false;
   // A view INTO the request body, not a copy of it: the body is the whole
   // upload, and a second copy per part was one of the three that made a
   // curl -F upload peak at about 4.4 times its size in RAM (R-13). Valid
@@ -301,6 +306,7 @@ std::vector<MultipartPart> parseMultipart(const std::string &contentType,
     MultipartPart part;
     part.name = headerParam(headers, "name");
     part.filename = headerParam(headers, "filename");
+    part.isFile = headers.find("filename=") != std::string::npos;
     part.data =
         std::string_view(body).substr(dataStart, dataEnd - dataStart);
     if (!part.name.empty())
@@ -908,7 +914,7 @@ void WebServer::dispatchParkedRequest() {
         // and worked on the device (review 2026-11-27).
         for (const auto &part :
              parseMultipart(impl_->currentContentType, impl_->currentBody)) {
-          if (part.filename.empty()) {
+          if (!part.isFile) {
             impl_->currentArgs.emplace_back(String(part.name),
                                             String(std::string(part.data)));
           }
@@ -926,13 +932,13 @@ void WebServer::dispatchParkedRequest() {
           break;
         }
         for (const auto &part : parts) {
-          if (part.filename.empty()) {
+          if (!part.isFile) {
             impl_->currentArgs.emplace_back(String(part.name),
                                             String(std::string(part.data)));
           }
         }
         for (const auto &part : parts) {
-          if (part.filename.empty())
+          if (!part.isFile)
             continue;
           impl_->currentUpload.name = part.name.c_str();
           impl_->currentUpload.filename = part.filename.c_str();

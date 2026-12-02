@@ -10,11 +10,11 @@
 #   tests/run_all.sh          # build and run everything
 #   tests/run_all.sh -k wifi  # only tests whose name matches
 #
-# The ten shell tests (test_sleep_wake.sh, test_foreground_wake.sh,
+# The eleven shell tests (test_sleep_wake.sh, test_foreground_wake.sh,
 # test_queued_tap_wake.sh, test_text_entry.sh, test_read_aloud_capture.sh,
 # test_speed_read_live.sh, test_note_editor_repaint.sh,
 # test_manage_files_and_wifi_nav.sh, test_web_server_hardening.sh,
-# test_blink_upload.sh) run at the end via
+# test_blink_upload.sh, test_picco_font_size_row.sh) run at the end via
 # run_shell_skip, against CROSSPOINT_FIRMWARE_DIR (default ~/src/
 # crosspoint-reader, the same default tools/fw_include_flags.py uses). Each
 # needs a desktop binary built from that checkout and a seeded fs_/.crosspoint/
@@ -926,7 +926,7 @@ run frozen_page \
 # THE PICCO'S LIGHT ON THAT PAGE (TODO.md ST-012, src/FrontlitPage.h). Warmth
 # tints the paper and re-weights the tube's guns; Brightness deepens the ink and
 # drives the beam. Pins the origin (off, and on at the firmware's 60/50, are the
-# frozen pair byte for byte), the 7:1 floor over the whole grid recomputed from
+# frozen pair byte for byte), the 7:1 floor at every integer setting recomputed from
 # the bytes, the direction of every row, and that Warmth does not move the
 # sheet's luminance. Proved able to fail 2026-11-27 against three broken
 # models: reversed gun ratio, no luminance renormalization, no neutral exit.
@@ -936,7 +936,7 @@ run frozen_page \
 # the tube. Shown failing (21 failures) with the field in place and the model
 # not yet following it.
 run frontlit_page \
-  c++ -std=c++17 -Isrc -Iios -o "$OUT/frontlit_page" tests/frontlit_page_test.cpp
+  c++ -std=c++17 -O2 -Isrc -Iios -o "$OUT/frontlit_page" tests/frontlit_page_test.cpp
 
 # ...and the TUBE's plumbing to every host (2026-11-27): the HAL publishes it in
 # the Light, the desktop hook and the iOS palette, glow, scanline and sleep-tick
@@ -1199,6 +1199,11 @@ run_shell_skip test_web_server_hardening tests/test_web_server_hardening.sh "$FW
 # never served is a FAIL: that used to SKIP and leave this suite green with
 # every upload path dead (R-09).
 run_shell_skip test_blink_upload tests/test_blink_upload.sh "$FW_CHECKOUT"
+
+# The Picco's Settings list has Reader Font Size as its second row, and picking
+# a size there is stored (R-20). Proved able to fail 2026-12-02 against a
+# firmware whose list no longer admits the row. About 1 min.
+run_shell_skip test_picco_font_size_row tests/test_picco_font_size_row.sh "$FW_CHECKOUT"
 
 echo
 if [[ $fail -eq 0 ]]; then

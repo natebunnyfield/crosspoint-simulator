@@ -57,10 +57,16 @@ command -v python3 >/dev/null || { echo "SKIP: python3 not found"; exit 2; }
 HTTP="${CROSSPOINT_BLINK_TEST_PORT:-18480}"
 WSPORT=$((HTTP + 1))
 H="127.0.0.1:$HTTP"
-# Refuse a port something else already answers on: its card is not ours.
-if curl -s -m 1 -o /dev/null "http://$H/" 2>/dev/null; then
-  echo "SKIP: port $HTTP already answers -- another server is running there"; exit 2
-fi
+# Refuse a port something else holds: its card is not ours. A TCP connect, not
+# curl, so a holder that does not speak HTTP is seen too; and both ports, since
+# the page's WebSocket takes the next one (F-08).
+for P in "$HTTP" "$WSPORT"; do
+  if python3 -c "import socket,sys
+s=socket.socket(); s.settimeout(0.3)
+sys.exit(0 if s.connect_ex(('127.0.0.1',$P))==0 else 1)" 2>/dev/null; then
+    echo "SKIP: port $P already in use -- another server is running there"; exit 2
+  fi
+done
 
 WORK="$(mktemp -d)"
 SIM_PID=""
@@ -281,9 +287,15 @@ check "$(both "$(is "$(code_of "$out")" 400)" "$(has "$out" "Nothing was uploade
 out=$(curl -s -w ' [%{http_code}]' -d x "http://$H/upload")
 check "$(both "$(is "$(code_of "$out")" 400)" "$(has "$out" "Nothing was uploaded")")" \
   "curl -d x -> $out (want 400 'Nothing was uploaded')"
+#    A browser form submitted with no file chosen: a file part with an empty
+#    name and no bytes (F-09).
+out=$(printf -- '--XB\r\nContent-Disposition: form-data; name="path"\r\n\r\n/books\r\n--XB\r\nContent-Disposition: form-data; name="file"; filename=""\r\nContent-Type: application/octet-stream\r\n\r\n\r\n--XB--\r\n' |
+  curl -s -w ' [%{http_code}]' -H "Content-Type: multipart/form-data; boundary=XB" --data-binary @- "http://$H/upload")
+check "$(both "$(is "$(code_of "$out")" 400)" "$(has "$out" "no file was chosen")")" \
+  "a browser form with no file chosen -> $out (want 400 'no file was chosen')"
 after="$(listing)"
 check "$(is "$before" "$after")" \
-  "the card after those five refusals: $([ "$before" = "$after" ] && echo "unchanged" || echo "CHANGED")"
+  "the card after those six refusals: $([ "$before" = "$after" ] && echo "unchanged" || echo "CHANGED")"
 nulls="$(grep -c "upload() read with no upload in progress" "$WORK/sim.log")"
 check "$(is "$nulls" 0)" \
   "requests whose upload callback read an upload that was not there: $nulls (want 0; each one reboots the device)"
@@ -383,6 +395,11 @@ t0=$(date +%s)
 out=$(curl -s -w ' [%{http_code}]' -T "$SRC/Stuck Book.epub" "http://$H/books/")
 check "$(both "$(is "$(code_of "$out")" 423)" "$(has "$out" "Stuck Book.epub")")" \
   "curl -T of the name the page holds -> $out (want 423 naming the upload)"
+#     The card drops a name's trailing dots and spaces, so this is the same
+#     file to it (F-07).
+out=$(curl -s -w ' [%{http_code}]' -T "$SRC/Stuck Book.epub" "http://$H/books/Stuck%20Book.epub.")
+check "$(both "$(is "$(code_of "$out")" 423)" "$(has "$out" "Stuck Book.epub")")" \
+  "curl -T of that name with a dot on the end -> $out (want 423 naming the upload)"
 code=$(curl -s -o /dev/null -w '%{http_code}' -T "$SRC/Stuck Book.epub" "http://$H/books/Stuck%20Book-2.epub")
 check "$(both "$(is "$code" 201)" "$(same "$SRC/Stuck Book.epub" "$CARD/books/Stuck Book-2.epub")")" \
   "curl -T under another name meanwhile -> $code (want 201), $(card "$SRC/Stuck Book.epub" "$CARD/books/Stuck Book-2.epub")"
@@ -500,7 +517,25 @@ out=$(curl -s -m 20 -w ' [%{http_code}]' --form-string 'path=/books/Form Renamed
 check "$(both "$(both "$(is "$(code_of "$out")" 200)" "$(same "$SRC/query.epub" "$FORM_DIR/Form Renamed.epub")")" "$(gone "$CARD/books/Form Renamed.epub")")" \
   "form POST /move into that folder -> $out (want 200), in the folder: $(card "$SRC/query.epub" "$FORM_DIR/Form Renamed.epub"), where it was: $(left "$CARD/books/Form Renamed.epub")"
 
-# 16. The simulator is still running and still serving after all of that.
+# 16. The card skips a name's leading spaces, so a path spelled with one must
+#     be refused like the folder it opens (F-07). XTCache is off limits to both
+#     the page and WebDAV, and the card drops its trailing dot.
+for path in "/%20.crosspoint/settings.json" "/XTCache./x"; do
+  code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' "http://$H/download?path=$path")
+  check "$(is "$code" 403)" "GET /download of $path -> $code (want 403)"
+done
+code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' -T "$SRC/small.epub" "http://$H/XTCache./x.epub")
+check "$(is "$code" 403)" "curl -T into /XTCache. -> $code (want 403)"
+
+# 17. A font upload's success is claimed once: a POST with no font in it, right
+#     after a good one, is refused (F-12).
+printf 'CPFONT\0\0not a real font' > "$SRC/BlinkTest_10.cpfont"
+out=$(curl -s -m 20 -w ' [%{http_code}]' -F "file=@$SRC/BlinkTest_10.cpfont" "http://$H/api/fonts/upload?family=BlinkTest")
+check "$(is "$(code_of "$out")" 200)" "a font upload -> $out (want 200)"
+out=$(curl -s -m 20 -w ' [%{http_code}]' -F "family=BlinkTest" "http://$H/api/fonts/upload?family=BlinkTest")
+check "$(is "$(code_of "$out")" 400)" "a font upload with no file in it, straight after -> $out (want 400)"
+
+# 18. The simulator is still running and still serving after all of that.
 code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' "http://$H/api/status")
 alive=0; kill -0 "$SIM_PID" 2>/dev/null && alive=1
 check "$(both "$(is "$code" 200)" "$alive")" \
