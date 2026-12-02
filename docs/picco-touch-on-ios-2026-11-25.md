@@ -770,7 +770,7 @@ The pad's first row starts at y 2171 (zen off), 48 px below the paper.
 a cold launch with the setting on could lay the pad out before the first poll
 seeded the setting, leaving the pair absent until a resize (`pollPiccoUpDown`
 now relays out on a seed that is on; the same race `pollZenMode` guards).
-Found and NOT fixed: on a 320 pt wide window (Display Zoom on an iPhone SE or
+Found, not fixed then (FIXED 2026-12-02, next paragraph): on a 320 pt wide window (Display Zoom on an iPhone SE or
 mini) the X3's Up/Down place overlaps the slide switch on the 5-column grid,
 so `piccopad::sidePair` refuses the pair on every pass and the setting does
 nothing there (a log line only). Not the owner's phone (an iPhone Air is 420
@@ -784,3 +784,14 @@ with a held press; the chip collision at every common width but 320; the
 per-frame pref read; the reboot longjmp; the plist generator and its gate;
 font-size direction (Up smaller, Down bigger). Neither app gives pad slots
 VoiceOver labels, so none were lost.
+
+**The 320 pt pair, 2026-12-02.** Owner, from pictures: "C, both columns".
+Where the pair is refused on a portrait phone with the setting on, both columns
+move out by the 32 pt thumb-reach inset and the pair is tried again
+(`ios/PiccoPad.h` `fitPair`, pinned in `tests/picco_pad_test.cpp`); if it still
+does not fit, nothing moves. Not picked: D (only the right column moves) and
+leaving it. A third row was drawn and ran off the bottom of a 693 pt tall
+screen. Run on the iOS Simulator (iPhone 17 Pro, window forced to 320 x 693 pt
+by throwaway code, since no simulator has that width): placed with the setting
+on; with it off the columns stay inset; at the phone's own 402 pt, nothing
+moved. Not run on a phone.

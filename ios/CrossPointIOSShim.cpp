@@ -640,6 +640,7 @@ float g_keyboardHeightPt = 0.0f;
 constexpr float kThumbRowFromBottom = 448.0f;
 
 constexpr float kOptimalSquare = 60.0f;      // owner-picked target size
+constexpr float kPairInset = 32.0f;          // thumb reach: how far both pairs come in (layoutPadImpl)
 constexpr float kHomeInsetFallback = 34.0f;  // when the safe area is unreadable
 constexpr float kHomeInsetMin = 16.0f;  // floor for home-button devices (safe area 0)
 // Floor for the pad's OUTER edge on the tablet. A portrait iPad reports a
@@ -1102,8 +1103,9 @@ void layoutPad(int outW, int outH) {
   // g_pad keeps kPadCount, PadCore's slot count, the pairs table and every
   // loop over the pad as they are, and off leaves them zero rects: today's pad.
   // Up is the LEFT half, as on the X3 pad, not the rocker's swapped halves.
-  // It never sits on another control: a collision places nothing and says so
-  // (ios/PiccoPad.h).
+  // It never sits on another control: a collision places nothing and says so,
+  // except on a 320 pt wide phone, where both columns give back their
+  // thumb-reach inset to make room (ios/PiccoPad.h fitPair).
   {
     auto R = [](const SDL_FRect &f) { return piccopad::Rect{f.x, f.y, f.w, f.h}; };
     const piccopad::Rect others[] = {R(g_pad[kPadPower].rect), R(g_slideSwitch),
@@ -1112,9 +1114,18 @@ void layoutPad(int outW, int outH) {
     static const char *const kOtherNames[] = {"POWER", "the slide switch",
                                               "the keyboard chip", "Select",
                                               "the rocker", "the rocker"};
-    const piccopad::Pair pair = piccopad::sidePair(
+    const bool phonePortrait = CrossPointAppearance_isPad() != 1 && outH > outW;
+    const piccopad::Fit fit = piccopad::fitPair(
         g_piccoUpDown, R(x3Up), R(x3Down), others,
-        static_cast<int>(sizeof(others) / sizeof(others[0])));
+        phonePortrait ? kPairInset * g_ptScale : 0.0f);
+    const piccopad::Pair &pair = fit.pair;
+    if (fit.moved) {
+      g_pad[kPadPower].rect.x = fit.others[0].x;
+      g_slideSwitch.x = fit.others[1].x;
+      g_pad[kPadConfirm].rect.x = fit.others[3].x;
+      g_pad[kPadUp].rect.x = fit.others[4].x;
+      g_pad[kPadDown].rect.x = fit.others[5].x;
+    }
     if (pair.placed) {
       g_pad[kPadLeft].rect = {pair.up.x, pair.up.y, pair.up.w, pair.up.h};
       g_pad[kPadRight].rect = {pair.down.x, pair.down.y, pair.down.w, pair.down.h};
@@ -1351,7 +1362,6 @@ static void layoutPadImpl(int outW, int outH) {
   // margin. The front row stays on the chassis ruling (2026-08-02), and the page
   // keeps its size: the band reserved for the pad is unchanged, and the strip
   // under the rocker row is simply empty.
-  constexpr float kPairInset = 32.0f;
   const float rockerY = upperY + kCellH + kRowClear;   // <= lowerY: upperY <= maxUpper, the S1 drop included
   const float leftPairX = colX(0) + kPairInset;
   const float rightPairX = colX(cols - 2) - kPairInset;
@@ -2944,6 +2954,23 @@ bool syncPanelPalette() {
           panel.paper[0], panel.paper[1], panel.paper[2]);
   return true;
 }
+
+#if FREEINK_DEVICE_PICCO
+// THE SLEEP SCREEN OF A DARK SESSION (review F-10; owner 2026-12-02, picked
+// from pictures: "B, dark strips"). A drawn sleep screen is always normal
+// polarity, so it is painted from the LIGHT slot, which applyPanel never writes
+// while the appearance is dark: it held the default gray, or the lit pair of an
+// earlier light session. Sleep tick only. The field is put back after, because
+// setPanelPalette moves it to the light paper when the light polarity is on the
+// glass, and the strips around the page stay the dark session's.
+void syncSleepPage() {
+  if (!g_dark) return;
+  const panelpalette::Palette page = currentPanel(false);
+  SimulatorOverlay::setPanelPalette(false, page.ink, page.paper);
+  const Palette &p = palette();
+  SimulatorOverlay::setClearColor(p.field[0], p.field[1], p.field[2]);
+}
+#endif
 
 void pollPanelPalette() {
   if (!syncPanelPalette()) return;
@@ -5051,6 +5078,9 @@ void sleepTick() {
   if (!SimulatorOverlay::collapseOwnsGlass()) {
     CrossPointOrientation_poll();
     syncPanelPalette();
+#if FREEINK_DEVICE_PICCO
+    syncSleepPage();
+#endif
     pollPanelGlow();
     pollScanlines();
   }

@@ -281,8 +281,15 @@ only the pair for the appearance in force is ever written
 slot still holds the simulator's default (2D2D2D on FBFBF9): the dark arm's
 sleep screen measured ink 292929, paper FDFDFA at its brightest, with the same
 pixel counts before and after. What the fix moves there is the card around the
-page, from the lit glass 190D0A to the frozen 171B1B. Two things follow and neither is
-changed here, because both are the look:
+page, from the lit glass 190D0A to the frozen 171B1B. Two things follow, and neither was
+changed here, because both are the look. **Both FIXED 2026-12-02 (F-10)**, owner
+from pictures: "B, dark strips": `syncSleepPage`, from the sleep tick of a dark
+Picco session, publishes the frozen light pair and puts the dark field back, so
+the strips around the sleep page stay dark. Not picked: the strips in paper
+color; leaving it. Run on the iOS Simulator (iPhone 17 Pro, Brightness 100,
+Warmth 100, collapse off): opened dark, and opened light then switched to dark,
+both sleep on the frozen pair and wake to the lit dark page; a light session
+sleeps as before. Not run on a phone.
 
 - The dark-mode sleep screen on iOS is the default gray pair, not Sanguine on
   India. The desktop as-shipped path writes both pairs and so sleeps on India.

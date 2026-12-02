@@ -15,8 +15,8 @@
 //   * OFF places nothing, so the pad is today's pixel for pixel.
 //   * IT NEVER SITS ON ANOTHER CONTROL (owner: it must not overlap or displace
 //     POWER, the slide switch, the keyboard chip, Select or the rocker). A
-//     collision refuses the pair and names the control, rather than moving
-//     anything.
+//     collision refuses the pair and names the control. One layout moves
+//     instead: fitPair below, on a narrow phone.
 //   * Up is the LEFT half, as on the X3 pad -- not the Picco rocker's swapped
 //     halves (layoutPad: the rocker's left half is previous there).
 //
@@ -60,6 +60,44 @@ constexpr Pair sidePair(bool enabled, Rect x3Up, Rect x3Down,
   p.up = x3Up;
   p.down = x3Down;
   return p;
+}
+
+// THE 320 PT PHONE (Display Zoom; owner 2026-12-02, picked from pictures: "C,
+// both columns"). On the 5-column grid the pair's place runs into the slide
+// switch. Where the pair is refused, both columns move out by `move` (the
+// thumb-reach inset) and the pair is tried again (the rule is the refusal, not
+// a width: by a probe of the portrait geometry it is every width under 368 pt); if it still does not fit,
+// nothing moves. A pair that fits moves nothing. `move` 0 never moves: the
+// tablet and the turned landscape pass that.
+//
+// `others` is in this order, and the sign is each one's column: POWER, the
+// slide switch, the keyboard chip (centered, stays), Select, the rocker's two
+// halves.
+constexpr int kOthers = 6;
+struct Fit {
+  bool moved = false;
+  Pair pair{};
+  Rect others[kOthers]{};
+};
+constexpr Rect shifted(Rect r, float dx) {
+  if (!empty(r)) r.x += dx;
+  return r;
+}
+constexpr Fit fitPair(bool enabled, Rect x3Up, Rect x3Down,
+                      const Rect (&others)[kOthers], float move) {
+  constexpr float kSide[kOthers] = {-1.0f, -1.0f, 0.0f, -1.0f, 1.0f, 1.0f};
+  Fit f{};
+  for (int i = 0; i < kOthers; ++i) f.others[i] = others[i];
+  f.pair = sidePair(enabled, x3Up, x3Down, others, kOthers);
+  if (f.pair.placed || f.pair.collidesWith < 0 || move <= 0.0f) return f;
+  Rect out[kOthers]{};
+  for (int i = 0; i < kOthers; ++i) out[i] = shifted(others[i], kSide[i] * move);
+  const Pair p = sidePair(enabled, shifted(x3Up, move), shifted(x3Down, move), out, kOthers);
+  if (!p.placed) return f;
+  f.moved = true;
+  f.pair = p;
+  for (int i = 0; i < kOthers; ++i) f.others[i] = out[i];
+  return f;
 }
 
 }  // namespace piccopad

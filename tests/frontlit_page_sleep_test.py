@@ -69,6 +69,16 @@ for call, what in (
         "the whole sleep though the firmware has switched the light off (R-15)",
     )
 
+# 1b. The dark session's sleep screen is painted from the light slot (F-10), and
+#     the strips around it keep the dark field: the field write comes last.
+check("syncSleepPage()" in tick, "sleepTick no longer publishes the light pair for a dark session (F-10)")
+page = body_of(shim, "void syncSleepPage() {", SHIM.name)
+check(
+    "currentPanel(false)" in page
+    and 0 <= page.find("setPanelPalette(false") < page.find("setClearColor("),
+    "syncSleepPage must publish the light pair and then put the field back",
+)
+
 # 2. ...and does not ask the firmware to render. The request is a flag only the
 #    firmware's loop() reads, and that loop next runs in the waking boot.
 for call in ("pollPanelPalette()", "crosspointRequestRender()"):
@@ -90,7 +100,7 @@ check(
     guard >= 0
     and all(
         guard < tick.find(c)
-        for c in ("syncPanelPalette()", "pollPanelGlow()", "pollScanlines()")
+        for c in ("syncPanelPalette()", "syncSleepPage()", "pollPanelGlow()", "pollScanlines()")
     ),
     "sleepTick's light reads are no longer behind the collapseOwnsGlass() check",
 )

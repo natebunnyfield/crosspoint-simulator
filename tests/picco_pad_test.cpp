@@ -15,6 +15,9 @@
 //     left rect presses the side Up key and the right the side Down -- not the
 //     Picco rocker's swapped halves.
 #include <cstdio>
+#include <fstream>
+#include <iterator>
+#include <string>
 
 #include "../ios/PiccoPad.h"
 
@@ -80,6 +83,40 @@ int main() {
   {
     const auto p = piccopad::sidePair(true, Rect{0, 0, 0, 0}, down, others, n);
     check(!p.placed && p.up.w == 0, "no X3 place, no pair");
+  }
+
+  // 4. The 320 pt phone: 5 columns of 57.6, both columns in by 32 (points).
+  {
+    const Rect up320{156.8f, 600, 57.6f, 56}, down320{214.4f, 600, 57.6f, 56};
+    const Rect o[piccopad::kOthers] = {
+        {48, 624, 57.6f, 32},     {113.6f, 624, 49.6f, 32}, {136, 604, 48, 48},
+        {48, 528, 57.6f, 56},     {156.8f, 528, 57.6f, 56}, {214.4f, 528, 57.6f, 56}};
+    auto f = piccopad::fitPair(true, up320, down320, o, 32.0f);
+    check(f.moved && f.pair.placed, "320 pt: both columns move and the pair fits");
+    check(f.others[0].x == 16 && f.others[3].x == 16, "POWER and Select reach the margin");
+    check(f.others[1].x < o[1].x && f.others[2].x == o[2].x, "the switch moves, the chip stays");
+    check(f.pair.down.x + f.pair.down.w <= 304.01f, "the right column ends at the margin");
+    check(f.others[4].x == f.pair.up.x && f.others[5].x == f.pair.down.x,
+          "the rocker stays straight above the pair");
+    check(!piccopad::fitPair(true, up320, down320, o, 0.0f).moved, "move 0 (tablet, landscape): refused as before");
+    f = piccopad::fitPair(false, up320, down320, o, 32.0f);
+    check(!f.moved && !f.pair.placed, "setting off: nothing moves");
+    f = piccopad::fitPair(true, up320, down320, o, 4.0f);
+    check(!f.moved && !f.pair.placed && same(f.others[0], o[0]), "still no room: nothing moves");
+    f = piccopad::fitPair(true, up, down, others, 32.0f);
+    check(f.pair.placed && !f.moved && same(f.others[1], sw), "a pair that fits moves nothing");
+  }
+
+  // 5. The shim compiles only for iOS, so what it does with a moved fit is
+  // pinned by its text: every control of both columns takes its new x.
+  {
+    std::ifstream in("ios/CrossPointIOSShim.cpp");
+    const std::string shim((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    check(!shim.empty(), "the shim is readable (run from the repo root)");
+    for (const char *line : {"g_pad[kPadPower].rect.x = fit.others[0].x;", "g_slideSwitch.x = fit.others[1].x;",
+                             "g_pad[kPadConfirm].rect.x = fit.others[3].x;", "g_pad[kPadUp].rect.x = fit.others[4].x;",
+                             "g_pad[kPadDown].rect.x = fit.others[5].x;"})
+      check(shim.find(line) != std::string::npos, line);
   }
 
   if (failures) {
