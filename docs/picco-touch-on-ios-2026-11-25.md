@@ -794,4 +794,5 @@ leaving it. A third row was drawn and ran off the bottom of a 693 pt tall
 screen. Run on the iOS Simulator (iPhone 17 Pro, window forced to 320 x 693 pt
 by throwaway code, since no simulator has that width): placed with the setting
 on; with it off the columns stay inset; at the phone's own 402 pt, nothing
-moved. Not run on a phone.
+moved. Not run on a phone. Review probe: the pair is refused, and so moved, at
+every width from 300 to 367 pt; 320 is the only iPhone width known there.

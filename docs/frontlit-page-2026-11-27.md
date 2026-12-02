@@ -289,7 +289,9 @@ the strips around the sleep page stay dark. Not picked: the strips in paper
 color; leaving it. Run on the iOS Simulator (iPhone 17 Pro, Brightness 100,
 Warmth 100, collapse off): opened dark, and opened light then switched to dark,
 both sleep on the frozen pair and wake to the lit dark page; a light session
-sleeps as before. Not run on a phone.
+sleeps as before. Not run on a phone. Left, from the review (read, not run):
+the firmware's own present comes before the first sleep tick, so the first dark
+sleep of a run can show the old pair for a moment, as R-15's light arm does.
 
 - The dark-mode sleep screen on iOS is the default gray pair, not Sanguine on
   India. The desktop as-shipped path writes both pairs and so sleeps on India.
