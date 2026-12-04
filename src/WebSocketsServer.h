@@ -5,6 +5,11 @@
 
 #include "WString.h"
 
+// arduinoWebSockets' default; the firmware sizes per-client tables with it.
+#ifndef WEBSOCKETS_SERVER_CLIENT_MAX
+#define WEBSOCKETS_SERVER_CLIENT_MAX 5
+#endif
+
 // Dummy WebSockets object types
 enum WStype_t {
   WStype_DISCONNECTED,
@@ -32,6 +37,8 @@ public:
   void sendTXT(uint8_t num, const String &txt);
   void sendTXT(uint8_t num, const char *txt);
   void close();
+  bool clientIsConnected(uint8_t num);
+  void disconnect(uint8_t num);
 
 private:
   using EventCallback =

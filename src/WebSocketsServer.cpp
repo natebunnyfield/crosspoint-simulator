@@ -553,6 +553,17 @@ void WebSocketsServer::sendTXT(uint8_t num, const char *txt) {
     sendWsTextFrame(fd, txt ? txt : "");
 }
 
+bool WebSocketsServer::clientIsConnected(uint8_t num) {
+  return impl_->clientFd(num) >= 0;
+}
+
+// The client's reader thread sees the shutdown and raises DISCONNECTED.
+void WebSocketsServer::disconnect(uint8_t num) {
+  const int fd = impl_->clientFd(num);
+  if (fd >= 0)
+    ::shutdown(fd, SHUT_RDWR);
+}
+
 void WebSocketsServer::close() {
   impl_->active = false;
   if (impl_->fd >= 0) {
