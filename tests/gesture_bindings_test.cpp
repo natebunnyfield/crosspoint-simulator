@@ -656,6 +656,28 @@ static void testZones() {
             Zone::Neither,
         "the RIGHT margin is not a zone -- the owner asked for the left one");
 
+  // ON A BOOK PAGE THE MARGIN RUNS TO THE TEXT (owner 2026-12-03). An iPhone
+  // Air page: left edge 102 px, a 16 fb-px inset on a 1600 fb-px page drawn
+  // 1600 px tall, so the text starts at 118.
+  {
+    const float tl = gesturebind::textLeftPx(left, true, 16, 1600.0f, 1600.0f);
+    check(tl == 118.0f, "the text's left edge is the page's plus the inset");
+    check(gesturebind::zoneFor(110.0f, 500.0f, tl, top, bottom) == Zone::LeftMargin,
+          "a tap on the page left of the words is in the left margin");
+    check(gesturebind::zoneFor(118.0f, 500.0f, tl, top, bottom) == Zone::Neither,
+          "the first column of text is not");
+    check(gesturebind::textLeftPx(left, true, 16, 1600.0f, 800.0f) == 110.0f,
+          "the inset scales with the presented page");
+    check(gesturebind::textLeftPx(left, false, 16, 1600.0f, 1600.0f) == left,
+          "off a book page the page's edge is kept");
+    check(gesturebind::textLeftPx(left, true, -5, 1600.0f, 1600.0f) == left,
+          "a negative inset never ends the zone left of the page");
+    check(gesturebind::textLeftPx(0.0f, true, 16, 1600.0f, 1600.0f) == 0.0f,
+          "before the first present there is still no zone");
+    check(gesturebind::textLeftPx(left, true, 16, 0.0f, 1600.0f) == left,
+          "nothing measured: the page's edge");
+  }
+
   // A DEGENERATE LEFT EDGE LEAVES NO LEFT-MARGIN ZONE, exactly as a degenerate
   // bottom edge leaves no below-the-paper zone. Before the first present the
   // page's left edge reads 0, and x is never negative, so nothing can land in

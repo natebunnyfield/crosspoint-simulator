@@ -1554,3 +1554,36 @@ true tens of ms earlier while the firmware is still drawing.
 Device-confirm only for the recognizer half, as for everything in this file;
 the HAL half — a queued POWER tap wakes the sleeping loop — is pinned on the
 desktop by `tests/test_queued_tap_wake.sh`. Full account: `BUGS.md` S-039.
+
+## The Left Margin zone runs to the text (2026-12-03)
+
+Owner, verbatim: *"make left margin all the space to the left of text not just
+space left of page"*.
+
+On a book page the Left Margin zone now ends at the text block's left edge:
+the page's left edge plus the reader's published left inset, scaled by the
+presented factor (`gesturebind::textLeftPx` in `ios/GestureBindings.h`, used by
+`zenPageLeftPx()` in the shim, so the SDL tap and the UIKit recognizers share
+it). This holds in and out of zen, and supersedes the 2026-10-09 "Paper's edge"
+boundary on a book page. Off a book page (menus, the library) and on the turned
+page's landscape, the old edges stay: the page's left edge, or the C32 paper's
+in zen. The bands still win the corners.
+
+It is the text BLOCK's edge, not each line's ink: a heading whose first letter
+starts further in still has page under that gap, and an image set flush left
+starts exactly at the boundary.
+
+Measured on the iOS Simulator (iPhone 17 Pro, Picco app, a book opened with
+`CROSSPOINT_SIM_INPUT_SCRIPT='7000:CONFIRM'`), from the new
+`[zen] left margin zone ends at x=... px` log line: on the library 123 (the
+page's edge); in the book 139 (page 123 + 16), in zen off and in zen on, where
+it was 43 (the C32 paper's edge) before the book opened. The cover image's left
+edge in the screenshot is at 139-140. The TXT reader now publishes its insets and the XTC reader publishes zero
+(its pages carry their own margins), so neither inherits an EPUB's last
+values; the zen paper around a TXT or XTC page is placed from those too.
+Left as is, from the review: the end-of-book screen publishes neither insets
+nor a page identity, so the last page's edge stays over it.
+
+No finger was tapped at a coordinate (none
+can be scripted); `tests/gesture_bindings_test.cpp` pins the arithmetic and was
+shown failing (4 checks) with the inset dropped. Not run on a phone.

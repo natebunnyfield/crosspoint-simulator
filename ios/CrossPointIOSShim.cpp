@@ -487,7 +487,18 @@ inline bool zenCircleArmLive() {
          g_zenPaperBotArmPx > g_zenPaperTopArmPx && g_zenCirclePx >= 0.0f;
 }
 inline float zenPaperLeftPx() { return g_zenPanel.x + g_zenInkLPx - g_zenCirclePx; }
+// ON A BOOK PAGE IT IS THE TEXT'S LEFT EDGE (owner 2026-12-03: "make left
+// margin all the space to the left of text not just space left of page"), in
+// and out of zen: the page's blank strip and the C32 paper's are margin too.
+// Not on the turned page's landscape, whose insets are the portrait page's.
 inline float zenPageLeftPx() {
+  int t = 0, r = 0, b = 0, l = 0;
+  const bool book = !g_turnedLandscape && SimulatorOverlay::sheetIsReaderPage() &&
+                    SimulatorOverlay::readerTextInsetsPx(t, r, b, l);
+  if (book)
+    return gesturebind::textLeftPx(g_zenPanel.x, true, l,
+                                   static_cast<float>(HalDisplay::activeWidth()),
+                                   static_cast<float>(SimulatorOverlay::panelHeightPx()));
   return zenCircleArmLive() ? zenPaperLeftPx() : g_zenPanel.x;
 }
 
@@ -2401,6 +2412,17 @@ void pollAppearance() {
 // (pollZenRatio lived here 2026-08-21..22, watching the zenBottomRatio rung;
 // it died with the setting when the band was fixed at 1:2.)
 
+// The Left Margin zone's right edge, logged on a change of a whole px: no
+// finger can be scripted at a coordinate, so this line is how the boundary is
+// checked on the Simulator.
+void logLeftMarginEdge() {
+  static long s_last = -1;
+  const long px = static_cast<long>(zenPageLeftPx());
+  if (px == s_last) return;
+  s_last = px;
+  SDL_Log("[zen] left margin zone ends at x=%ld px (page left %.0f)", px, g_zenPanel.x);
+}
+
 // Re-fit the zen sheet when the firmware's published ink insets appear or
 // move. The placement block reads SimulatorOverlay::readerTextInsetsPx at
 // LAYOUT time, but the first layout runs before the reader has rendered a
@@ -3846,7 +3868,7 @@ void paintPad(SDL_Renderer *r, int outW, int outH) {
     if (g_zen && !g_turnedLandscape && !s_isPad && q.w > 0.0f && zenCirclePt() >= 0.0f) {
       if (g_zenPaperBotArmPx > g_zenPaperTopArmPx && g_zenCirclePx >= 0.0f) {
         // One circle past the words on each side, as at the top.
-        const float x0 = zenPaperLeftPx();   // the Left Margin zone's boundary too
+        const float x0 = zenPaperLeftPx();   // the zone's boundary too, off a book page
         const float x1 = q.x + q.w - g_zenInkRPx + g_zenCirclePx;
         q = {x0, g_zenPaperTopArmPx, x1 - x0, g_zenPaperBotArmPx - g_zenPaperTopArmPx};
       }
@@ -5623,6 +5645,7 @@ void CrossPointHarness_perFrame() {
   pollEinkMode();
   pollSpeedRead();
   pollReaderInsets();
+  logLeftMarginEdge();
 #if FREEINK_DEVICE_PICCO
   pollPiccoUpDown();
 #endif

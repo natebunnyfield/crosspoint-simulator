@@ -423,6 +423,12 @@ constexpr int kZoneActionCount =
 // instead (owner, "Paper's edge"), because that paper does have one -- one
 // circle past the words. zenPageLeftPx() in ios/CrossPointIOSShim.cpp decides.
 //
+// SUPERSEDED 2026-12-03 on a book page (owner: "make left margin all the space
+// to the left of text not just space left of page"): there the caller passes
+// the TEXT's left edge, textLeftPx() below, so the strip of page and paper
+// beside the words is margin too. Off a book page, and on the turned page's
+// landscape, the edges above still apply.
+//
 // `Neither` is geometrically the paper, and that is all it is: a landing point
 // no override covers, so the global binding applies. It is deliberately NOT
 // named for the paper, because naming it would invite a behavior to be attached
@@ -445,6 +451,20 @@ constexpr const char* zoneName(Zone z) {
          : z == Zone::BelowPaper ? "below the paper"
          : z == Zone::LeftMargin ? "in the left margin"
                                  : "in no override zone";
+}
+
+// WHERE THE TEXT STARTS, in device px: the page's left edge plus the reader's
+// published left inset, scaled from framebuffer px by the presented factor
+// (the same mapping the zen paper uses: presented page height over the
+// framebuffer's portrait height). `pageLeftPx` itself when there is no book
+// page or nothing measured yet, so the degenerate cases below stay what they
+// were. A negative inset counts as none: the zone never ends left of the page.
+constexpr float textLeftPx(float pageLeftPx, bool onBookPage, int insetLeftFbPx,
+                           float fbPortraitH, float presentedH) {
+  if (!onBookPage || pageLeftPx <= 0.0f || fbPortraitH <= 0.0f || presentedH <= 0.0f)
+    return pageLeftPx;
+  const float inset = insetLeftFbPx > 0 ? static_cast<float>(insetLeftFbPx) : 0.0f;
+  return pageLeftPx + inset * presentedH / fbPortraitH;
 }
 
 // A DEGENERATE BOTTOM EDGE LEAVES ONLY THE TOP BOUNDARY, deliberately. If
