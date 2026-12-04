@@ -5,13 +5,13 @@
 # adds, removes, or renames a translation unit.
 #
 # firmware   : /Users/natebunnyfield/src/crosspoint-reader/.claude/worktrees/key-paste/crosspoint-reader
-# pinned at  : 6912763569b6d5e72c3853c40af1c591c8aa58c7
-# TU counts  : 152 firmware, 27 simulator (6 C, 173 C++)
+# pinned at  : ea9a1f6e7fc961181f11f9887189749040691c76
+# TU counts  : 153 firmware, 27 simulator (6 C, 174 C++)
 
 # The firmware commit this source set was generated from. Upstream restructures
 # its tree frequently; a source list is only valid against the tree it was
 # derived from, so CI builds this commit by default rather than a moving branch.
-set(CROSSPOINT_FIRMWARE_PIN "6912763569b6d5e72c3853c40af1c591c8aa58c7")
+set(CROSSPOINT_FIRMWARE_PIN "ea9a1f6e7fc961181f11f9887189749040691c76")
 
 
 # Simulator HAL + Arduino/ESP-IDF shims. Paths relative to this repo root.
@@ -87,6 +87,7 @@ set(CROSSPOINT_FW_SOURCES
   lib/FsHelpers/FsHelpers.cpp
   lib/GfxRenderer/Bitmap.cpp
   lib/GfxRenderer/BitmapHelpers.cpp
+  lib/GfxRenderer/BmpStreamWriter.cpp
   lib/GfxRenderer/FontCacheManager.cpp
   lib/GfxRenderer/GfxRenderer.cpp
   lib/I18n/I18n.cpp
