@@ -51,6 +51,15 @@ const int CONTENT_LENGTH_UNKNOWN = -1;
 
 class WebServer;
 
+// arduino-esp32's request middleware (WebServer/src/middleware/Middleware.h),
+// function form only: each runs before the routes and either answers the
+// request itself (returning true) or calls next().
+class Middleware {
+public:
+  using Callback = std::function<bool(void)>;
+  using Function = std::function<bool(WebServer &, Callback)>;
+};
+
 class RequestHandler {
 public:
   virtual ~RequestHandler() {}
@@ -77,6 +86,7 @@ public:
   // Runs the parked request's handlers on the caller's thread. handleClient()
   // is the only caller; see the note above its definition.
   void dispatchParkedRequest();
+  void dispatchRoutes();
 
  public:
   void enableCORS(bool /*enabled*/) {
@@ -89,6 +99,7 @@ public:
   void collectHeaders(const char **headers, size_t count);
   void stop();
   void addHandler(RequestHandler *handler);
+  WebServer &addMiddleware(Middleware::Function fn);
   void send(int code, const char *content_type, const char *content);
   void send(int code, const char *content_type, const String &content) {
     send(code, content_type, content.c_str());

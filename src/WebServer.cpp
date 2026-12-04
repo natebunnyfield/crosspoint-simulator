@@ -342,6 +342,7 @@ struct WebServer::Impl {
   std::vector<Route> routes;
   std::vector<std::unique_ptr<RequestHandler>> requestHandlers;
   std::function<void()> notFoundHandler;
+  std::vector<Middleware::Function> middlewares;
   std::vector<String> collectedHeaders;
 
   // Handler dispatch is HANDED OFF to handleClient(), which the firmware calls
@@ -891,7 +892,26 @@ void WebServer::begin() {
 // Runs the parked request's handlers. Called ONLY from handleClient(), i.e. on
 // whatever thread the firmware polls from -- the main thread, where loop()
 // runs and where setjmp() was taken.
+WebServer &WebServer::addMiddleware(Middleware::Function fn) {
+  impl_->middlewares.push_back(std::move(fn));
+  return *this;
+}
+
+// Middleware first, in the order added, as on the device: one that answers
+// the request (the firmware's hotspot captive-portal redirect) keeps it from
+// the routes.
 void WebServer::dispatchParkedRequest() {
+  std::function<bool(size_t)> run = [&](size_t i) -> bool {
+    if (i == impl_->middlewares.size()) {
+      dispatchRoutes();
+      return true;
+    }
+    return impl_->middlewares[i](*this, [&run, i] { return run(i + 1); });
+  };
+  run(0);
+}
+
+void WebServer::dispatchRoutes() {
   bool handled = false;
   for (const auto &route : impl_->routes) {
     const bool headMatchesGet =
