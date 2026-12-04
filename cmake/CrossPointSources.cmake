@@ -4,14 +4,14 @@
 # `pio run -e simulator -t compiledb`. Regenerate after any firmware change that
 # adds, removes, or renames a translation unit.
 #
-# firmware   : /Users/natebunnyfield/src/crosspoint-reader
-# pinned at  : 1b7fc3b262d72cca5b6efe7296b5c0db542fabfb
-# TU counts  : 151 firmware, 27 simulator (6 C, 172 C++)
+# firmware   : /Users/natebunnyfield/src/crosspoint-reader/.claude/worktrees/key-paste/crosspoint-reader
+# pinned at  : 6912763569b6d5e72c3853c40af1c591c8aa58c7
+# TU counts  : 152 firmware, 27 simulator (6 C, 173 C++)
 
 # The firmware commit this source set was generated from. Upstream restructures
 # its tree frequently; a source list is only valid against the tree it was
 # derived from, so CI builds this commit by default rather than a moving branch.
-set(CROSSPOINT_FIRMWARE_PIN "1b7fc3b262d72cca5b6efe7296b5c0db542fabfb")
+set(CROSSPOINT_FIRMWARE_PIN "6912763569b6d5e72c3853c40af1c591c8aa58c7")
 
 
 # Simulator HAL + Arduino/ESP-IDF shims. Paths relative to this repo root.
@@ -48,6 +48,7 @@ set(CROSSPOINT_SIM_SOURCES
 # Firmware TUs. Paths relative to CROSSPOINT_FIRMWARE_DIR.
 set(CROSSPOINT_FW_SOURCES
   freeink-sdk/libs/ui/FreeInkUI/src/FreeInkUI.cpp
+  lib/BmpToBmpConverter/BmpToBmpConverter.cpp
   lib/EpdFont/EpdFont.cpp
   lib/EpdFont/EpdFontFamily.cpp
   lib/EpdFont/FontDecompressor.cpp
@@ -205,6 +206,7 @@ set(CROSSPOINT_FW_INCLUDE_DIRS
   .pio/libdeps/simulator/ArduinoJson/src
   freeink-sdk/libs/ui/FreeInkUI/include
   freeink-sdk/libs/ui/FreeInkUI/src
+  lib/BmpToBmpConverter
   lib/EpdFont
   lib/Epub
   lib/FsHelpers
@@ -241,6 +243,6 @@ set(CROSSPOINT_DEFINES
   PNG_MAX_BUFFERED_PIXELS=16416
   SIMULATOR
   USE_UTF8_LONG_NAMES=1
-  XML_CONTEXT_BYTES=1024
+  XML_CONTEXT_BYTES=0
   XML_GE=0
 )
